@@ -155,3 +155,32 @@ def test_normalize_stream_rejects_invalid_mode_string():
 
     with pytest.raises(ValueError):
         eolify.normalize_stream(source, destination, "\r")  # pyright: ignore[reportArgumentType]
+
+
+@pytest.mark.parametrize("mode", [eolify.Mode.LF, eolify.Mode.CRLF])
+@pytest.mark.parametrize("chunk_size", [1, 2, 3])
+def test_normalize_stream_finalizes_trailing_cr_with_partial_writes(mode, chunk_size):
+    source = ChunkedReader(b"one\r\ntwo\rthree\nlast\r", chunk_size)
+    output = bytearray()
+
+    def write(data: bytes) -> int:
+        count = min(2, len(data))
+        output.extend(data[:count])
+        return count
+
+    eolify.normalize_stream(source, write, mode)
+
+    expected = b"one\ntwo\nthree\nlast\n"
+    if mode == eolify.Mode.CRLF:
+        expected = expected.replace(b"\n", b"\r\n")
+    assert bytes(output) == expected
+
+
+def test_normalize_stream_preserves_utf8_and_missing_final_newline():
+    source = ChunkedReader("café\r\n日本語\r🙂".encode("utf-8"), chunk_size=1)
+    destination = BytesIO()
+
+    eolify.normalize_stream(source, destination, eolify.Mode.LF)
+
+    assert destination.getvalue() == "café\n日本語\n🙂".encode("utf-8")
+    assert not destination.closed

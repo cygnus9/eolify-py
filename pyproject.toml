@@ -1,13 +1,33 @@
 [build-system]
-requires = ["maturin>=1.7,<2"]
+requires = ["maturin>=1.17.1,<2"]
 build-backend = "maturin"
 
 [project]
 name = "eolify"
 version = "0.1.7"
-description = "High-performance line ending normalization for Python."
+description = "Convert LF and CRLF line endings in text, files, and binary streams."
 requires-python = ">=3.9"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Mark Swaanenburg" }]
+keywords = [
+    "line-endings", "newline", "normalization", "crlf", "lf",
+    "streaming", "dos2unix", "unix2dos",
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Rust",
+    "Topic :: Text Processing",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/cygnus9/eolify-py"
+Repository = "https://github.com/cygnus9/eolify-py"
+Issues = "https://github.com/cygnus9/eolify-py/issues"
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
