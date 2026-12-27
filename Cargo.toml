@@ -8,9 +8,8 @@ keywords = ["eol", "newline", "line-endings", "crlf", "lf"]
 categories = ["encoding", "text-processing"]
 readme = "README.md"
 repository = "https://github.com/cygnus9/eolify-py"
-homepage = "https://github.com/cygnus9/eolify-py"
 description = """
-High-performance line ending normalization for Python.
+Convert LF and CRLF line endings in text, files, and binary streams.
 """
 
 [lib]
@@ -18,8 +17,8 @@ name = "eolify"
 crate-type = ["cdylib"]
 
 [dependencies]
-eolify = "0.4"
-pyo3 = { version = "0.28", features = ["abi3-py39"] }
+eolify = "0.5.1"
+pyo3 = { version = "0.30.1", features = ["abi3-py39"] }
 
 [profile.release]
 codegen-units = 1
