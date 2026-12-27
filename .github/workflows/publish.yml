@@ -2,6 +2,8 @@ name: Publish
 
 on:
   push:
+    branches: [main]
+    paths: [Cargo.toml, pyproject.toml]
     tags:
       - "v*"
   workflow_dispatch:
@@ -9,8 +11,70 @@ on:
       production:
         type: boolean
         default: false
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  release-version:
+    runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.15"
+      - name: Validate release version
+        id: version
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          python - <<'PYTHON'
+          import os
+          import re
+          import subprocess
+          import tomllib
+          from pathlib import Path
+
+          project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
+          cargo = tomllib.loads(Path("Cargo.toml").read_text())["package"]
+          packages = tomllib.loads(Path("Cargo.lock").read_text())["package"]
+          locked = next(p for p in packages if p["name"] == cargo["name"] and "source" not in p)
+          version = project["version"]
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+              raise SystemExit("Release version must be major.minor.patch")
+          if cargo["version"] != version or locked["version"] != version:
+              raise SystemExit("Python, Cargo and lockfile versions must match")
+
+          release = True
+          ref = os.environ["GITHUB_REF"]
+          if os.environ["GITHUB_EVENT_NAME"] == "push":
+              if ref == "refs/heads/main":
+                  previous = subprocess.check_output(
+                      ["git", "show", f"{os.environ['BEFORE_SHA']}:pyproject.toml"], text=True
+                  )
+                  old_version = tomllib.loads(previous)["project"]["version"]
+                  release = version != old_version
+                  if release and tuple(map(int, version.split("."))) <= tuple(map(int, old_version.split("."))):
+                      raise SystemExit("Release version must increase")
+              elif ref != f"refs/tags/v{version}":
+                  raise SystemExit("Release tag must match the package version")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"release={str(release).lower()}\nversion={version}\n")
+          PYTHON
+
   build-wheels:
+    needs: release-version
+    if: needs.release-version.outputs.release == 'true'
+
     strategy:
       matrix:
         os:
@@ -34,6 +98,8 @@ jobs:
           path: dist/*
 
   build-sdist:
+    needs: release-version
+    if: needs.release-version.outputs.release == 'true'
     runs-on: ubuntu-24.04
 
     steps:
@@ -76,11 +142,36 @@ jobs:
       - name: Test release wheel
         run: python -m pytest
 
+  tag-release:
+    needs: [release-version, build-wheels, build-sdist, test-wheels]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Tag the tested version bump on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          VERSION: ${{ needs.release-version.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA"
+          else
+            git tag "$tag" "$GITHUB_SHA"
+            git push origin "refs/tags/$tag"
+          fi
+          # GITHUB_TOKEN tag pushes do not start another workflow run.
+          # Publishing continues below using the artifacts tested in this run.
+
   publish:
     needs:
       - build-wheels
       - build-sdist
       - test-wheels
+      - tag-release
 
     runs-on: ubuntu-24.04
 
